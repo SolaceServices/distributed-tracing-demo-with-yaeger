@@ -1,0 +1,72 @@
+networks:
+  solace-tracing:
+    driver: bridge
+
+services:
+  # Your existing Solace broker (adjust ports/config as needed)
+  solace:
+    image: solace/solace-pubsub-standard:latest
+    container_name: solace-tracing
+    networks:
+      - solace-tracing
+    ports:
+      - "8088:8080"     # Web admin
+      - "55333:55555"   # SMF
+      - "8008:8008"     # Web messaging
+      - "1883:1883"     # MQTT
+      - "8000:8000"     # REST
+      - "5672:5672"     # AMQP
+      - "9000:9000"     # Health check
+    environment:
+      - username_admin_globalaccesslevel=admin
+      - username_admin_password=admin
+      - system_scaling_maxconnectioncount=1000
+      - system_scaling_telemetry_enabled=true
+    volumes:
+      - solace-data:/usr/sw/jail/logs
+      - solace-data:/usr/sw/var
+    shm_size: 2g
+    ulimits:
+      nofile: 1048576
+      core: -1
+    deploy:
+      resources:
+        limits:
+          memory: 7g
+        reservations:
+          memory: 6g
+
+  # Your existing Jaeger
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: jaeger
+    networks:
+      - solace-tracing
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "14250:4317"    # OTLP gRPC (mapped to different host port)
+      - "14268:4318"    # OTLP HTTP (mapped to different host port)
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+
+  # OpenTelemetry Collector
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: otel-collector
+    networks:
+      - solace-tracing
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - "4317:4317"     # OTLP gRPC receiver (external access)
+      - "4318:4318"     # OTLP HTTP receiver (external access)
+      - "8888:8888"     # Prometheus metrics
+      - "8889:8889"     # Prometheus metrics (internal)
+    depends_on:
+      - solace
+      - jaeger
+    restart: unless-stopped
+
+volumes:
+  solace-data:

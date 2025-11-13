@@ -1,0 +1,66 @@
+receivers:
+  # OTLP receiver for application traces
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  # Solace receiver for telemetry from Solace broker
+  solace:
+    broker: [solace:5672]  # AMQP port
+    auth:
+      sasl_plain:
+        username: trace
+        password: trace
+    queue: queue://#telemetry-trace
+    tls:
+      insecure: true
+
+processors:
+  # Batch processor to improve performance
+  batch:
+    timeout: 1s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+  # Memory limiter to prevent OOM
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 128
+
+  # Resource processor to add additional attributes
+  resource:
+    attributes:
+      - key: service.name
+        value: solace-event-mesh
+        action: upsert
+      - key: service.version
+        value: "1.0.0"
+        action: upsert
+
+exporters:
+  # Using OTLP exporter to send traces to Jaeger
+  otlp:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+  # Debug exporter for logging
+  debug:
+    verbosity: detailed
+
+service:
+  telemetry:
+    logs:
+      level: debug
+      
+  pipelines:
+    traces:
+      receivers: [otlp, solace]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlp, debug]
+
+  extensions: []
